@@ -256,8 +256,8 @@ export function AggregatePanel() {
       <div>
         <Title order={2} size="h4" mb="xs">Aggregate fiscal impact</Title>
         <Text size="sm" c="dimmed" mb="sm">
-          Comparing {data.metadata.old_baseline} with {data.metadata.new_baseline} CBO baselines.
-          These are CBO&apos;s totals for the whole federal budget, by fiscal year.
+          {`Comparing CBO's ${data.metadata.old_baseline} and ${data.metadata.new_baseline} baselines. `}
+          {`These are CBO's totals for the whole federal budget, by fiscal year.`}
         </Text>
       </div>
 

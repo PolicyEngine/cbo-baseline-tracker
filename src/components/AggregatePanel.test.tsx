@@ -115,7 +115,7 @@ describe('AggregatePanel', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/January 2025.*February 2026/),
+        screen.getByText(/^Comparing CBO's January 2025 and February 2026 baselines\. These are CBO's totals/),
       ).toBeInTheDocument();
     });
   });
