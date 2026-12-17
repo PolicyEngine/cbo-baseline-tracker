@@ -10,7 +10,7 @@ holds only some taxes and some programs.
 import json
 from pathlib import Path
 
-from cbo_data import read_series
+from cbo_data import pct_change, read_series
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "public" / "data"
 INPUT_PATH = DATA_DIR / "cbo_comparison.json"
@@ -64,10 +64,7 @@ def main():
             "description": description,
             "old": old,
             "new": new,
-            "pct_change": {
-                year: round((new[year] - old[year]) / abs(old[year]) * 100, 2)
-                for year in shared
-            },
+            "pct_change": pct_change(old, new),
             "diff": {year: new[year] - old[year] for year in shared},
         }
 

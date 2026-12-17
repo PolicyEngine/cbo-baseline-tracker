@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatCurrency, formatPercent, formatNumber, formatCpiValue } from '@/utils/formatters';
+import { formatCurrency, formatPercent, formatRevision, formatNumber, formatCpiValue } from '@/utils/formatters';
 
 describe('formatCurrency', () => {
   it('formats trillions', () => {
@@ -42,9 +42,25 @@ describe('formatPercent', () => {
     expect(formatPercent(0)).toBe('0.0%');
   });
 
+  it('never shows a negative zero', () => {
+    expect(formatPercent(-0.02)).toBe('0.0%');
+  });
+
   it('supports custom decimals', () => {
     expect(formatPercent(3.456, 2)).toBe('3.46%');
     expect(formatPercent(3.456, 0)).toBe('3%');
+  });
+});
+
+describe('formatRevision', () => {
+  it('marks an increase with a plus sign', () => {
+    expect(formatRevision(6.43)).toBe('+6.4%');
+    expect(formatRevision(-4.69)).toBe('-4.7%');
+  });
+
+  it('gives a revision that rounds to zero no sign', () => {
+    expect(formatRevision(0.02)).toBe('0.0%');
+    expect(formatRevision(-0.02)).toBe('0.0%');
   });
 });
 

@@ -8,8 +8,14 @@ import type { ParameterData } from '@/data/types';
 // ssr: false, which never resolves under jsdom. Mock the wrapper directly so
 // the component's render output is observable in tests.
 vi.mock('@/components/charts/Plot', () => ({
-  default: ({ data, layout }: { data: unknown[]; layout: { title?: { text?: string } } }) => (
-    <div data-testid="plotly-heatmap" data-traces={data.length} data-title={layout?.title?.text} />
+  default: ({ data, layout }: { data: { z: unknown; text: unknown }[]; layout: { title?: { text?: string } } }) => (
+    <div
+      data-testid="plotly-heatmap"
+      data-traces={data.length}
+      data-title={layout?.title?.text}
+      data-z={JSON.stringify(data[0].z)}
+      data-text={JSON.stringify(data[0].text)}
+    />
   ),
 }));
 
@@ -59,6 +65,26 @@ describe('ChangeHeatmap', () => {
       <ChangeHeatmap parameters={mockParameters} category="spending" />,
     );
     expect(screen.getByTestId('plotly-heatmap')).toBeInTheDocument();
+  });
+
+  it('leaves a year without both baselines empty rather than zero', () => {
+    const parameters = {
+      ...mockParameters,
+      snap: {
+        label: 'SNAP outlays',
+        unit: 'currency-USD',
+        category: 'spending' as const,
+        old: { '2024': 106753000000, '2025': 109635000000 },
+        new: { '2025': 106330000000, '2026': 100053000000 },
+        pct_change: { '2025': -3.0146 },
+      },
+    };
+    renderWithMantine(<ChangeHeatmap parameters={parameters} category="spending" />);
+    const chart = screen.getByTestId('plotly-heatmap');
+    expect(JSON.parse(chart.getAttribute('data-z')!)).toEqual([[1.33, 1.88], [-3.0146, null]]);
+    const text: string[][] = JSON.parse(chart.getAttribute('data-text')!);
+    expect(text[1][0]).toContain('Revision: -3.0%');
+    expect(text[1][1]).toContain('Revision: N/A');
   });
 
   it('returns null when no parameters match category', () => {

@@ -4,7 +4,7 @@ import Plot from '@/components/charts/Plot';
 import type { Data, Layout } from 'plotly.js';
 import type { ParameterData } from '@/data/types';
 import { chartLayout, chartColors } from '@/designTokens';
-import { formatCurrency, formatPercent, formatCpiValue } from '@/utils/formatters';
+import { formatCurrency, formatRevision, formatCpiValue } from '@/utils/formatters';
 
 interface ComparisonChartProps {
   param: ParameterData;
@@ -34,7 +34,7 @@ export function ComparisonChart({ param, paramKey: _paramKey }: ComparisonChartP
       text: oldYears.map(
         (y) => {
           const pct = param.pct_change[y];
-          return `Year: ${y}<br>Old: ${formatFn(param.old[y])}${pct !== undefined ? `<br>Change: ${formatPercent(pct)}` : ''}`;
+          return `Year: ${y}<br>Old: ${formatFn(param.old[y])}${pct !== undefined ? `<br>Revision: ${formatRevision(pct)}` : ''}`;
         },
       ),
       hoverinfo: 'text' as const,
@@ -52,7 +52,7 @@ export function ComparisonChart({ param, paramKey: _paramKey }: ComparisonChartP
     text: newYears.map(
       (y) => {
         const pct = param.pct_change[y];
-        return `Year: ${y}<br>New: ${formatFn(param.new[y])}${pct !== undefined ? `<br>Change: ${formatPercent(pct)}` : ''}`;
+        return `Year: ${y}<br>New: ${formatFn(param.new[y])}${pct !== undefined ? `<br>Revision: ${formatRevision(pct)}` : ''}`;
       },
     ),
     hoverinfo: 'text' as const,

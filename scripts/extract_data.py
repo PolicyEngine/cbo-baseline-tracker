@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from cbo_data import read_series
+from cbo_data import last_actual_year, pct_change, read_series
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -75,6 +75,11 @@ BUDGET_SERIES = {
         "Unemployment compensation outlays",
     ),
 }
+# CBO's tables open with the year that had just ended.
+BUDGET_NOTE = (
+    "Fiscal years, adjusted for shifts in payment dates. "
+    "The first year in each baseline is actual; the rest are projections."
+)
 
 # CPI comes straight from CBO's calendar-year economic projections, so both
 # baselines, and every year in each, are calendar-year averages. policyengine-us
@@ -93,8 +98,8 @@ CPI_SERIES = {
 # ---------------------------------------------------------------------------
 
 
-def git_show(commit: str, path: str) -> str | None:
-    """Return file contents at *commit*, or None if the path doesn't exist."""
+def git_show(commit: str, path: str) -> str:
+    """Return file contents at *commit*, and stop if the clone doesn't have it."""
     result = subprocess.run(
         ["git", "show", f"{commit}:{path}"],
         capture_output=True,
@@ -102,7 +107,7 @@ def git_show(commit: str, path: str) -> str | None:
         cwd=REPO_DIR,
     )
     if result.returncode != 0:
-        return None
+        raise SystemExit(f"{REPO_DIR} has no {path} at {commit}: {result.stderr.strip()}")
     return result.stdout
 
 
@@ -129,20 +134,6 @@ def parse_values_dict(raw_values: dict) -> dict:
     return out
 
 
-def compute_pct_change(
-    old: dict[str, float | int], new: dict[str, float | int]
-) -> dict[str, float]:
-    """Percent change = (new - old) / |old| * 100, for overlapping years."""
-    pct: dict[str, float] = {}
-    for yr in sorted(set(old) & set(new)):
-        o = old[yr]
-        n = new[yr]
-        if o == 0:
-            continue
-        pct[yr] = round((n - o) / abs(o) * 100, 2)
-    return pct
-
-
 def parse_flat_yaml(content: str):
     """Parse a flat YAML file (description / values / metadata)."""
     data = yaml.safe_load(content)
@@ -159,54 +150,34 @@ def parse_flat_yaml(content: str):
 
 
 def build_parameter_entry(
-    key: str,
-    old_content: str | None,
-    new_content: str | None,
+    old_content: str,
+    new_content: str,
     category: str,
     label_override: str | None = None,
 ) -> dict:
     """Build a single parameter comparison dict."""
-    old_vals: dict = {}
-    new_vals: dict = {}
-    label = label_override or ""
-    unit = ""
-
-    if old_content is not None:
-        old_vals, lbl, u = parse_flat_yaml(old_content)
-        if not label:
-            label = lbl
-        if not unit:
-            unit = u
-
-    if new_content is not None:
-        new_vals, lbl, u = parse_flat_yaml(new_content)
-        if not label:
-            label = lbl
-        if not unit:
-            unit = u
-
+    old_vals, old_label, old_unit = parse_flat_yaml(old_content)
+    new_vals, new_label, new_unit = parse_flat_yaml(new_content)
     return {
-        "label": label,
-        "unit": unit,
+        "label": label_override or old_label or new_label,
+        "unit": old_unit or new_unit,
         "category": category,
         "old": dict(sorted(old_vals.items())),
         "new": dict(sorted(new_vals.items())),
-        "pct_change": dict(
-            sorted(compute_pct_change(old_vals, new_vals).items())
-        ),
+        "pct_change": pct_change(old_vals, new_vals),
     }
 
 
 def extract_nested_subparams(
-    old_content: str | None,
-    new_content: str | None,
+    old_content: str,
+    new_content: str,
     category: str,
 ) -> dict[str, dict]:
     """Extract sub-parameters from the nested income_by_source.yaml."""
     SKIP_KEYS = {"description", "metadata"}
 
-    old_data = yaml.safe_load(old_content) if old_content else {}
-    new_data = yaml.safe_load(new_content) if new_content else {}
+    old_data = yaml.safe_load(old_content)
+    new_data = yaml.safe_load(new_content)
 
     # Gather top-level metadata for unit fallback.
     top_meta = old_data.get("metadata", {}) or new_data.get("metadata", {})
@@ -258,23 +229,32 @@ def extract_nested_subparams(
             "category": category,
             "old": dict(sorted(old_vals.items())),
             "new": dict(sorted(new_vals.items())),
-            "pct_change": dict(
-                sorted(compute_pct_change(old_vals, new_vals).items())
-            ),
+            "pct_change": pct_change(old_vals, new_vals),
         }
     return results
 
 
-def build_cbo_entry(label: str, unit: str, category: str, old: dict, new: dict) -> dict:
+def build_cbo_entry(
+    label: str, note: str, unit: str, category: str, old: dict, new: dict
+) -> dict:
     """Build one parameter dict from values read from CBO's own files."""
     return {
         "label": label,
+        "note": note,
         "unit": unit,
         "category": category,
         "old": old,
         "new": new,
-        "pct_change": compute_pct_change(old, new),
+        "pct_change": pct_change(old, new),
     }
+
+
+def check_parameters(parameters: dict[str, dict]) -> None:
+    """Stop before writing if a parameter lacks a baseline, or a shared year."""
+    for key, parameter in parameters.items():
+        for field in ("old", "new", "pct_change"):
+            if not parameter[field]:
+                raise SystemExit(f"{key} has no {field} values")
 
 
 def main():
@@ -282,15 +262,9 @@ def main():
 
     # 1. Simple flat CBO calibration files.
     for key, (path, category, label_override) in SIMPLE_FILES.items():
-        old_content = git_show(OLD_COMMIT, path)
-        new_content = git_show(NEW_COMMIT, path)
-        if old_content is None and new_content is None:
-            print(f"WARNING: {key} not found at either commit, skipping.")
-            continue
         parameters[key] = build_parameter_entry(
-            key,
-            old_content,
-            new_content,
+            git_show(OLD_COMMIT, path),
+            git_show(NEW_COMMIT, path),
             category,
             label_override,
         )
@@ -307,6 +281,7 @@ def main():
     for key, (variable, label) in BUDGET_SERIES.items():
         parameters[key] = build_cbo_entry(
             label,
+            BUDGET_NOTE,
             "currency-USD",
             "spending",
             {y: round(v * 1e9) for y, v in read_series(OLD_BUDGET_DATASET, variable).items()},
@@ -317,11 +292,16 @@ def main():
     for key, (variable, label) in CPI_SERIES.items():
         parameters[key] = build_cbo_entry(
             label,
+            f"Actual through {last_actual_year(OLD_CPI_DATASET, variable)} in the "
+            f"{OLD_LABEL} baseline and through {last_actual_year(NEW_CPI_DATASET, variable)} "
+            f"in the {NEW_LABEL} one; projected after that.",
             "index",
             "cpi",
             read_series(OLD_CPI_DATASET, variable),
             read_series(NEW_CPI_DATASET, variable),
         )
+
+    check_parameters(parameters)
 
     # Build output.
     output = {

@@ -15,7 +15,15 @@ export function formatCurrency(value: number): string {
 }
 
 export function formatPercent(value: number, decimals = 1): string {
-  return `${value.toFixed(decimals)}%`;
+  const text = value.toFixed(decimals);
+  // A small negative rounds to "-0.0"; show it as zero.
+  return `${Number(text) === 0 ? text.replace('-', '') : text}%`;
+}
+
+/** A percentage revision between baselines, with a plus sign when it's up. */
+export function formatRevision(value: number): string {
+  const text = formatPercent(value);
+  return parseFloat(text) > 0 ? `+${text}` : text;
 }
 
 export function formatNumber(value: number): string {

@@ -40,7 +40,31 @@ describe('ParameterCard', () => {
     renderWithMantine(
       <ParameterCard param={mockParam} paramKey="individual_income_tax" onClick={() => {}} />,
     );
-    expect(screen.getByText('6.4%')).toBeInTheDocument();
+    expect(screen.getByText('+6.4%')).toBeInTheDocument();
+  });
+
+  it('draws both baselines on one year axis', () => {
+    const param: ParameterData = {
+      ...mockParam,
+      old: { '2024': 40, '2025': 43, '2026': 47 },
+      new: { '2025': 42, '2026': 45, '2027': 46, '2028': 48 },
+      pct_change: { '2025': -2.33, '2026': -4.26 },
+    };
+    const { container } = renderWithMantine(
+      <ParameterCard param={param} paramKey="unemployment" onClick={() => {}} />,
+    );
+    const xs = Array.from(container.querySelectorAll('polyline')).map((line) =>
+      line.getAttribute('points')!.split(' ').map((point) => Number(point.split(',')[0])),
+    );
+    // 2024 to 2028 fill the 200-unit width, so a year sits at the same place in both lines.
+    expect(xs).toEqual([[0, 50, 100], [50, 100, 150, 200]]);
+  });
+
+  it('shows the note when there is one', () => {
+    renderWithMantine(
+      <ParameterCard param={{ ...mockParam, note: 'Fiscal years' }} paramKey="ssi" onClick={() => {}} />,
+    );
+    expect(screen.getByText('Fiscal years')).toBeInTheDocument();
   });
 
   it('shows category badge', () => {

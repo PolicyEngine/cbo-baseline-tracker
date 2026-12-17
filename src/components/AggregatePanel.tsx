@@ -6,7 +6,7 @@ import Plot from '@/components/charts/Plot';
 import type { Data, Layout } from 'plotly.js';
 import type { AggregateImpacts, AggregateMetric } from '@/data/types';
 import { useAggregateData } from '@/data/useAggregateData';
-import { formatCurrency, formatPercent } from '@/utils/formatters';
+import { formatCurrency, formatRevision } from '@/utils/formatters';
 import { chartLayout, chartColors, colors } from '@/designTokens';
 
 function MetricCard({ metric, year }: { metric: AggregateMetric; year: string }) {
@@ -44,7 +44,7 @@ function MetricCard({ metric, year }: { metric: AggregateMetric; year: string })
                   color={isPositive ? 'green' : 'red'}
                   leftSection={isPositive ? <IconTrendingUp size={12} /> : <IconTrendingDown size={12} />}
                 >
-                  {formatPercent(pctChange)}
+                  {formatRevision(pctChange)}
                 </Badge>
               )}
               {diff !== undefined && (

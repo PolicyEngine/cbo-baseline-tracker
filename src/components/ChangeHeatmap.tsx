@@ -3,8 +3,8 @@
 import Plot from '@/components/charts/Plot';
 import type { Data, Layout } from 'plotly.js';
 import type { ParameterData, Category } from '@/data/types';
-import { formatCurrency, formatCpiValue } from '@/utils/formatters';
-import { chartLayout, chartColors } from '@/designTokens';
+import { formatCurrency, formatCpiValue, formatRevision } from '@/utils/formatters';
+import { chartLayout, chartColors, colors } from '@/designTokens';
 
 function formatValue(value: number | undefined, unit: string): string {
   if (value === undefined) return 'N/A';
@@ -41,8 +41,9 @@ export function ChangeHeatmap({ parameters, category }: ChangeHeatmapProps) {
   }
 
   const labels = filtered.map(([, param]) => param.label);
+  // A null cell stays empty, so the gray background marks a missing comparison.
   const z = filtered.map(([, param]) =>
-    years.map((y) => param.pct_change[y] ?? 0),
+    years.map((y) => param.pct_change[y] ?? null),
   );
   const hoverText = filtered.map(([, param]) =>
     years.map((y) => {
@@ -54,13 +55,13 @@ export function ChangeHeatmap({ parameters, category }: ChangeHeatmapProps) {
         `Year: ${y}`,
         `Prior: ${formatValue(oldVal, param.unit)}`,
         `New: ${formatValue(newVal, param.unit)}`,
-        `Change: ${chg !== undefined ? (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%' : 'N/A'}`,
+        `Revision: ${chg !== undefined ? formatRevision(chg) : 'N/A'}`,
       ].join('<br>');
     }),
   );
 
   // Cap scale at 50% so outliers don't wash out the rest
-  const rawMax = Math.max(...z.flat().map((v) => Math.abs(v)), 0.1);
+  const rawMax = Math.max(...z.flat().map((v) => Math.abs(v ?? 0)), 0.1);
   const maxAbs = Math.min(rawMax, 50);
 
   const traces: Data[] = [
@@ -79,7 +80,7 @@ export function ChangeHeatmap({ parameters, category }: ChangeHeatmapProps) {
       text: hoverText as unknown as string[],
       hoverinfo: 'text' as const,
       colorbar: {
-        title: { text: '% change' },
+        title: { text: 'Revision' },
         ticksuffix: '%',
       },
     },
@@ -89,9 +90,10 @@ export function ChangeHeatmap({ parameters, category }: ChangeHeatmapProps) {
 
   const layout: Partial<Layout> = {
     ...chartLayout,
-    title: { text: 'Percentage change across parameters', font: chartLayout.font },
-    xaxis: { title: { text: 'Year' }, dtick: 1 },
-    yaxis: { automargin: true },
+    plot_bgcolor: colors.gray[300],
+    title: { text: 'Percentage revision between baselines', font: chartLayout.font },
+    xaxis: { title: { text: 'Year' }, dtick: 1, showgrid: false },
+    yaxis: { automargin: true, showgrid: false },
     margin: { ...chartLayout.margin, l: 200 },
     height: chartHeight,
   };
