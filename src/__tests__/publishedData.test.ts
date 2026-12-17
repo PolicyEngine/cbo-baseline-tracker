@@ -26,6 +26,14 @@ describe('published budget totals', () => {
   });
 });
 
+describe('published benefit programs', () => {
+  it("matches CBO's SNAP outlays in both baselines for fiscal year 2026", () => {
+    const { snap } = comparison.parameters;
+    expect(snap.old['2026'] / 1e9).toBeCloseTo(107.3, 1);
+    expect(snap.new['2026'] / 1e9).toBeCloseTo(100.1, 1);
+  });
+});
+
 describe('published CPI projections', () => {
   const growth = (series: Series, year: number) => (series[year] / series[year - 1] - 1) * 100;
 

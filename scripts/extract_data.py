@@ -1,6 +1,7 @@
 """
 Extract CBO baseline parameter data from policyengine-us at two git commits,
-and CPI projections from CBO's own files, and produce a comparison JSON file.
+and benefit and CPI projections from CBO's own files, and produce a comparison
+JSON file.
 
 Set POLICYENGINE_US_REPO to a policyengine-us clone if it isn't beside this repo.
 """
@@ -52,27 +53,28 @@ SIMPLE_FILES = {
         "spending",
         None,
     ),
-    "snap": (
-        f"{CBO_CAL}/snap.yaml",
-        "spending",
-        None,
-    ),
-    "ssi": (
-        f"{CBO_CAL}/ssi.yaml",
-        "spending",
-        None,
-    ),
-    "unemployment_compensation": (
-        f"{CBO_CAL}/unemployment_compensation.yaml",
-        "spending",
-        None,
-    ),
 }
 
 # Nested file (income_by_source.yaml) -- each top-level key (except
 # description/metadata) is a sub-parameter.
 NESTED_FILE = f"{CBO_CAL}/income_by_source.yaml"
 NESTED_CATEGORY = "income"
+
+# These programs come straight from CBO's ten-year budget tables. policyengine-us
+# takes them from CBO's program tables, whose rows changed between baselines:
+# its SNAP values are benefits for January 2025 but all outlays for February 2026.
+# The series are adjusted for shifts in payment dates, the only version that CBO
+# published for both baselines.
+OLD_BUDGET_DATASET = "budget/ten_year_budget/annual_fy_2025-01"
+NEW_BUDGET_DATASET = "budget/ten_year_budget/annual_fy_2026-02"
+BUDGET_SERIES = {
+    "snap": ("proj_mand_snap_timing_adj", "SNAP outlays"),
+    "ssi": ("proj_mand_ssi_timing_adj", "SSI outlays"),
+    "unemployment_compensation": (
+        "proj_mand_unemployment_timing_adj",
+        "Unemployment compensation outlays",
+    ),
+}
 
 # CPI comes straight from CBO's calendar-year economic projections, so both
 # baselines, and every year in each, are calendar-year averages. policyengine-us
@@ -263,6 +265,18 @@ def extract_nested_subparams(
     return results
 
 
+def build_cbo_entry(label: str, unit: str, category: str, old: dict, new: dict) -> dict:
+    """Build one parameter dict from values read from CBO's own files."""
+    return {
+        "label": label,
+        "unit": unit,
+        "category": category,
+        "old": old,
+        "new": new,
+        "pct_change": compute_pct_change(old, new),
+    }
+
+
 def main():
     parameters: dict[str, dict] = {}
 
@@ -289,18 +303,25 @@ def main():
     )
     parameters.update(nested_params)
 
-    # 3. CPI projections.
+    # 3. Benefit programs, which CBO's files give in billions of dollars.
+    for key, (variable, label) in BUDGET_SERIES.items():
+        parameters[key] = build_cbo_entry(
+            label,
+            "currency-USD",
+            "spending",
+            {y: round(v * 1e9) for y, v in read_series(OLD_BUDGET_DATASET, variable).items()},
+            {y: round(v * 1e9) for y, v in read_series(NEW_BUDGET_DATASET, variable).items()},
+        )
+
+    # 4. CPI projections.
     for key, (variable, label) in CPI_SERIES.items():
-        old_vals = read_series(OLD_CPI_DATASET, variable)
-        new_vals = read_series(NEW_CPI_DATASET, variable)
-        parameters[key] = {
-            "label": label,
-            "unit": "index",
-            "category": "cpi",
-            "old": old_vals,
-            "new": new_vals,
-            "pct_change": compute_pct_change(old_vals, new_vals),
-        }
+        parameters[key] = build_cbo_entry(
+            label,
+            "index",
+            "cpi",
+            read_series(OLD_CPI_DATASET, variable),
+            read_series(NEW_CPI_DATASET, variable),
+        )
 
     # Build output.
     output = {
