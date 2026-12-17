@@ -1,38 +1,40 @@
 """
-Extract CBO baseline parameter data from policyengine-us at two git commits
-and produce a comparison JSON file.
+Extract CBO baseline parameter data from policyengine-us at two git commits,
+and benefit and CPI projections from CBO's own files, and produce a comparison
+JSON file.
+
+Set POLICYENGINE_US_REPO to a policyengine-us clone if it isn't beside this repo.
 """
 
 import json
+import os
 import subprocess
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 
+from cbo_data import last_actual_year, pct_change, read_series
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 
-REPO_DIR = Path("/Users/maxghenis/PolicyEngine/policyengine-us")
+ROOT = Path(__file__).resolve().parent.parent
+REPO_DIR = Path(os.environ.get("POLICYENGINE_US_REPO", ROOT.parent / "policyengine-us"))
 
-OLD_COMMIT = "fe31d2b3a1"  # Sep 2025 CPI update + Jan 2025 non-CPI params
-NEW_COMMIT = "f99b4cd80e"
+OLD_COMMIT = "fe31d2b3a1"  # January 2025 baseline
+NEW_COMMIT = "f99b4cd80e"  # February 2026 baseline
 
-OLD_LABEL = "Sep 2025 (CPI) + Jan 2025 (other)"
+OLD_LABEL = "January 2025"
 NEW_LABEL = "February 2026"
 
 SOURCE_URL = "https://www.cbo.gov/publication/61882"
 
-OUTPUT_PATH = Path(
-    "/Users/maxghenis/PolicyEngine/cbo-baseline-tracker/public/data"
-    "/cbo_comparison.json"
-)
+OUTPUT_PATH = ROOT / "public" / "data" / "cbo_comparison.json"
 
 # Paths relative to the repo root.
 CBO_CAL = "policyengine_us/parameters/calibration/gov/cbo"
-CPI_DIR = "policyengine_us/parameters/gov/bls/cpi"
 
 # Simple (flat) CBO calibration files.  key -> (filename, category, label override or None)
 SIMPLE_FILES = {
@@ -51,21 +53,6 @@ SIMPLE_FILES = {
         "spending",
         None,
     ),
-    "snap": (
-        f"{CBO_CAL}/snap.yaml",
-        "spending",
-        None,
-    ),
-    "ssi": (
-        f"{CBO_CAL}/ssi.yaml",
-        "spending",
-        None,
-    ),
-    "unemployment_compensation": (
-        f"{CBO_CAL}/unemployment_compensation.yaml",
-        "spending",
-        None,
-    ),
 }
 
 # Nested file (income_by_source.yaml) -- each top-level key (except
@@ -73,12 +60,37 @@ SIMPLE_FILES = {
 NESTED_FILE = f"{CBO_CAL}/income_by_source.yaml"
 NESTED_CATEGORY = "income"
 
-# CPI files -- only exist in the NEW commit for cpi_u and cpi_w.
-# c_cpi_u exists in both commits.
-CPI_FILES = {
-    "cpi_u": (f"{CPI_DIR}/cpi_u.yaml", "cpi"),
-    "cpi_w": (f"{CPI_DIR}/cpi_w.yaml", "cpi"),
-    "c_cpi_u": (f"{CPI_DIR}/c_cpi_u.yaml", "cpi"),
+# These programs come straight from CBO's ten-year budget tables. policyengine-us
+# takes them from CBO's program tables, whose rows changed between baselines:
+# its SNAP values are benefits for January 2025 but all outlays for February 2026.
+# The series are adjusted for shifts in payment dates, the only version that CBO
+# published for both baselines.
+OLD_BUDGET_DATASET = "budget/ten_year_budget/annual_fy_2025-01"
+NEW_BUDGET_DATASET = "budget/ten_year_budget/annual_fy_2026-02"
+BUDGET_SERIES = {
+    "snap": ("proj_mand_snap_timing_adj", "SNAP outlays"),
+    "ssi": ("proj_mand_ssi_timing_adj", "SSI outlays"),
+    "unemployment_compensation": (
+        "proj_mand_unemployment_timing_adj",
+        "Unemployment compensation outlays",
+    ),
+}
+# CBO's tables open with the year that had just ended.
+BUDGET_NOTE = (
+    "Fiscal years, adjusted for shifts in payment dates. "
+    "The first year in each baseline is actual; the rest are projections."
+)
+
+# CPI comes straight from CBO's calendar-year economic projections, so both
+# baselines, and every year in each, are calendar-year averages. policyengine-us
+# stores monthly BLS readings before its projections, and before February 2026
+# it stored projections of the averages for years ending in August, so its
+# values can't be compared across years or baselines. CBO doesn't project CPI-W.
+OLD_CPI_DATASET = "economic/economic_projections/calendar_2025-01"
+NEW_CPI_DATASET = "economic/economic_projections/calendar_2026-02"
+CPI_SERIES = {
+    "cpi_u": ("cpiu", "CPI-U (calendar-year average)"),
+    "c_cpi_u": ("chained_cpiu", "Chained CPI-U (calendar-year average)"),
 }
 
 # ---------------------------------------------------------------------------
@@ -86,8 +98,8 @@ CPI_FILES = {
 # ---------------------------------------------------------------------------
 
 
-def git_show(commit: str, path: str) -> str | None:
-    """Return file contents at *commit*, or None if the path doesn't exist."""
+def git_show(commit: str, path: str) -> str:
+    """Return file contents at *commit*, and stop if the clone doesn't have it."""
     result = subprocess.run(
         ["git", "show", f"{commit}:{path}"],
         capture_output=True,
@@ -95,7 +107,7 @@ def git_show(commit: str, path: str) -> str | None:
         cwd=REPO_DIR,
     )
     if result.returncode != 0:
-        return None
+        raise SystemExit(f"{REPO_DIR} has no {path} at {commit}: {result.stderr.strip()}")
     return result.stdout
 
 
@@ -104,57 +116,28 @@ def extract_year(date_key: str) -> str:
     return date_key.split("-")[0]
 
 
-def is_annual_or_feb(date_key: str) -> bool:
-    """Return True for dates like YYYY-01-01 or YYYY-02-01 (annual / Feb
-    projections used in CPI files)."""
-    parts = date_key.split("-")
-    return parts[1] in ("01", "02")
-
-
-def parse_values_dict(raw_values: dict, cpi_mode: bool = False) -> dict:
+def parse_values_dict(raw_values: dict) -> dict:
     """Convert a YAML values dict to {year_str: numeric_value}.
 
-    * Handles the policyengine YAML convention where some entries are dicts
-      with a ``value`` key (and optional ``metadata``).
-    * For CPI files (``cpi_mode=True``), only Jan or Feb dates are kept
-      and the year for Feb dates is used as-is (they represent the
-      *following* year's parameter, but we store the calendar year of the
-      date itself to keep things simple and comparable).
+    Handles the policyengine YAML convention where some entries are dicts
+    with a ``value`` key (and optional ``metadata``).
     """
     out: dict[str, float | int] = {}
     for date_key, val in raw_values.items():
-        dk = str(date_key)
-        if cpi_mode and not is_annual_or_feb(dk):
-            continue
-        year = extract_year(dk)
+        year = extract_year(str(date_key))
 
         if isinstance(val, dict):
             # e.g. {value: 9_033_840_000_000, metadata: ...}
             val = val.get("value", val)
         if isinstance(val, (int, float)):
-            # For CPI with Feb dates, store by year of the Feb date.
             out[year] = val
     return out
 
 
-def compute_pct_change(
-    old: dict[str, float | int], new: dict[str, float | int]
-) -> dict[str, float]:
-    """Percent change = (new - old) / |old| * 100, for overlapping years."""
-    pct: dict[str, float] = {}
-    for yr in sorted(set(old) & set(new)):
-        o = old[yr]
-        n = new[yr]
-        if o == 0:
-            continue
-        pct[yr] = round((n - o) / abs(o) * 100, 2)
-    return pct
-
-
-def parse_flat_yaml(content: str, cpi_mode: bool = False):
+def parse_flat_yaml(content: str):
     """Parse a flat YAML file (description / values / metadata)."""
     data = yaml.safe_load(content)
-    values = parse_values_dict(data.get("values", {}), cpi_mode=cpi_mode)
+    values = parse_values_dict(data.get("values", {}))
     meta = data.get("metadata", {})
     label = meta.get("label", "")
     unit = meta.get("unit", "")
@@ -167,55 +150,34 @@ def parse_flat_yaml(content: str, cpi_mode: bool = False):
 
 
 def build_parameter_entry(
-    key: str,
-    old_content: str | None,
-    new_content: str | None,
+    old_content: str,
+    new_content: str,
     category: str,
     label_override: str | None = None,
-    cpi_mode: bool = False,
 ) -> dict:
     """Build a single parameter comparison dict."""
-    old_vals: dict = {}
-    new_vals: dict = {}
-    label = label_override or ""
-    unit = ""
-
-    if old_content is not None:
-        old_vals, lbl, u = parse_flat_yaml(old_content, cpi_mode=cpi_mode)
-        if not label:
-            label = lbl
-        if not unit:
-            unit = u
-
-    if new_content is not None:
-        new_vals, lbl, u = parse_flat_yaml(new_content, cpi_mode=cpi_mode)
-        if not label:
-            label = lbl
-        if not unit:
-            unit = u
-
+    old_vals, old_label, old_unit = parse_flat_yaml(old_content)
+    new_vals, new_label, new_unit = parse_flat_yaml(new_content)
     return {
-        "label": label,
-        "unit": unit,
+        "label": label_override or old_label or new_label,
+        "unit": old_unit or new_unit,
         "category": category,
         "old": dict(sorted(old_vals.items())),
         "new": dict(sorted(new_vals.items())),
-        "pct_change": dict(
-            sorted(compute_pct_change(old_vals, new_vals).items())
-        ),
+        "pct_change": pct_change(old_vals, new_vals),
     }
 
 
 def extract_nested_subparams(
-    old_content: str | None,
-    new_content: str | None,
+    old_content: str,
+    new_content: str,
     category: str,
 ) -> dict[str, dict]:
     """Extract sub-parameters from the nested income_by_source.yaml."""
     SKIP_KEYS = {"description", "metadata"}
 
-    old_data = yaml.safe_load(old_content) if old_content else {}
-    new_data = yaml.safe_load(new_content) if new_content else {}
+    old_data = yaml.safe_load(old_content)
+    new_data = yaml.safe_load(new_content)
 
     # Gather top-level metadata for unit fallback.
     top_meta = old_data.get("metadata", {}) or new_data.get("metadata", {})
@@ -267,11 +229,32 @@ def extract_nested_subparams(
             "category": category,
             "old": dict(sorted(old_vals.items())),
             "new": dict(sorted(new_vals.items())),
-            "pct_change": dict(
-                sorted(compute_pct_change(old_vals, new_vals).items())
-            ),
+            "pct_change": pct_change(old_vals, new_vals),
         }
     return results
+
+
+def build_cbo_entry(
+    label: str, note: str, unit: str, category: str, old: dict, new: dict
+) -> dict:
+    """Build one parameter dict from values read from CBO's own files."""
+    return {
+        "label": label,
+        "note": note,
+        "unit": unit,
+        "category": category,
+        "old": old,
+        "new": new,
+        "pct_change": pct_change(old, new),
+    }
+
+
+def check_parameters(parameters: dict[str, dict]) -> None:
+    """Stop before writing if a parameter lacks a baseline, or a shared year."""
+    for key, parameter in parameters.items():
+        for field in ("old", "new", "pct_change"):
+            if not parameter[field]:
+                raise SystemExit(f"{key} has no {field} values")
 
 
 def main():
@@ -279,15 +262,9 @@ def main():
 
     # 1. Simple flat CBO calibration files.
     for key, (path, category, label_override) in SIMPLE_FILES.items():
-        old_content = git_show(OLD_COMMIT, path)
-        new_content = git_show(NEW_COMMIT, path)
-        if old_content is None and new_content is None:
-            print(f"WARNING: {key} not found at either commit, skipping.")
-            continue
         parameters[key] = build_parameter_entry(
-            key,
-            old_content,
-            new_content,
+            git_show(OLD_COMMIT, path),
+            git_show(NEW_COMMIT, path),
             category,
             label_override,
         )
@@ -300,20 +277,31 @@ def main():
     )
     parameters.update(nested_params)
 
-    # 3. CPI files.
-    for key, (path, category) in CPI_FILES.items():
-        old_content = git_show(OLD_COMMIT, path)
-        new_content = git_show(NEW_COMMIT, path)
-        if old_content is None and new_content is None:
-            print(f"WARNING: {key} not found at either commit, skipping.")
-            continue
-        parameters[key] = build_parameter_entry(
-            key,
-            old_content,
-            new_content,
-            category,
-            cpi_mode=True,
+    # 3. Benefit programs, which CBO's files give in billions of dollars.
+    for key, (variable, label) in BUDGET_SERIES.items():
+        parameters[key] = build_cbo_entry(
+            label,
+            BUDGET_NOTE,
+            "currency-USD",
+            "spending",
+            {y: round(v * 1e9) for y, v in read_series(OLD_BUDGET_DATASET, variable).items()},
+            {y: round(v * 1e9) for y, v in read_series(NEW_BUDGET_DATASET, variable).items()},
         )
+
+    # 4. CPI projections.
+    for key, (variable, label) in CPI_SERIES.items():
+        parameters[key] = build_cbo_entry(
+            label,
+            f"Actual through {last_actual_year(OLD_CPI_DATASET, variable)} in the "
+            f"{OLD_LABEL} baseline and through {last_actual_year(NEW_CPI_DATASET, variable)} "
+            f"in the {NEW_LABEL} one; projected after that.",
+            "index",
+            "cpi",
+            read_series(OLD_CPI_DATASET, variable),
+            read_series(NEW_CPI_DATASET, variable),
+        )
+
+    check_parameters(parameters)
 
     # Build output.
     output = {

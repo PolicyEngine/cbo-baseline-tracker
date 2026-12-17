@@ -79,12 +79,21 @@ export function Dashboard({ data, loading, error }: DashboardProps) {
           centered
         >
           {selectedParamData && selectedParam && (
-            <ComparisonChart param={selectedParamData} paramKey={selectedParam} />
+            <>
+              <ComparisonChart param={selectedParamData} paramKey={selectedParam} />
+              {selectedParamData.note && (
+                <Text size="sm" c="dimmed">{selectedParamData.note}</Text>
+              )}
+            </>
           )}
         </Modal>
 
-        <section aria-label="Change heatmap">
-          <Title order={2} size="h4" mb="sm">Change heatmap</Title>
+        <section aria-label="Revision heatmap">
+          <Title order={2} size="h4" mb="xs">Revision heatmap</Title>
+          <Text size="sm" c="dimmed" mb="sm">
+            Each cell shows how far CBO moved its figure for that year from {data.metadata.old_baseline} to{' '}
+            {data.metadata.new_baseline}. Gray cells have no figure in one of the baselines.
+          </Text>
           <ChangeHeatmap parameters={data.parameters} category={selectedCategory} />
         </section>
 

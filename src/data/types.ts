@@ -1,5 +1,7 @@
 export interface ParameterData {
   label: string;
+  /** What the figures measure, when the label can't say it all. */
+  note?: string;
   unit: string;
   category: 'revenue' | 'spending' | 'income' | 'cpi';
   old: Record<string, number>;
@@ -35,8 +37,6 @@ export interface AggregateImpacts {
     new_baseline: string;
     source_url: string;
     generated_at: string;
-    revenue_components: string[];
-    spending_components: string[];
   };
   years: string[];
   metrics: {
