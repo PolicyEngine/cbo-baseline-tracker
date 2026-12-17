@@ -54,7 +54,7 @@ function MetricCard({ metric, year }: { metric: AggregateMetric; year: string })
               )}
             </Group>
 
-            <Text size="xs" c="dimmed">in {year}</Text>
+            <Text size="xs" c="dimmed">in fiscal year {year}</Text>
           </>
         ) : (
           <Text size="sm" c="dimmed">No data for {year}</Text>
@@ -134,7 +134,7 @@ function AggregateChart({ data }: { data: AggregateImpacts }) {
 
   const layout: Partial<Layout> = {
     ...chartLayout,
-    title: { text: 'Revenue vs. mandatory spending over time', font: chartLayout.font },
+    title: { text: 'Federal revenue and spending by fiscal year', font: chartLayout.font },
     xaxis: { title: { text: 'Year' }, dtick: 1 },
     yaxis: { title: { text: 'USD' } },
     legend: { orientation: 'h' as const, y: -0.25 },
@@ -203,7 +203,7 @@ function FiscalBalanceChart({ data }: { data: AggregateImpacts }) {
 
   const layout: Partial<Layout> = {
     ...chartLayout,
-    title: { text: 'Fiscal balance (revenue minus mandatory spending)', font: chartLayout.font },
+    title: { text: 'Federal budget balance (revenue minus spending) by fiscal year', font: chartLayout.font },
     xaxis: { title: { text: 'Year' }, dtick: 1 },
     yaxis: { title: { text: 'USD' } },
     legend: { orientation: 'h' as const, y: -0.25 },
@@ -256,7 +256,8 @@ export function AggregatePanel() {
       <div>
         <Title order={2} size="h4" mb="xs">Aggregate fiscal impact</Title>
         <Text size="sm" c="dimmed" mb="sm">
-          Comparing {data.metadata.old_baseline} with {data.metadata.new_baseline} CBO baselines
+          Comparing {data.metadata.old_baseline} with {data.metadata.new_baseline} CBO baselines.
+          These are CBO&apos;s totals for the whole federal budget, by fiscal year.
         </Text>
       </div>
 

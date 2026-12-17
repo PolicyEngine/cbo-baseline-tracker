@@ -5,38 +5,36 @@ import { AggregatePanel } from './AggregatePanel';
 
 const MOCK_DATA = {
   metadata: {
-    old_baseline: 'Sep 2025 (CPI) + Jan 2025 (other)',
+    old_baseline: 'January 2025',
     new_baseline: 'February 2026',
     source_url: 'https://www.cbo.gov/publication/61882',
     generated_at: '2026-02-13T00:00:00Z',
-    revenue_components: ['income_tax', 'payroll_taxes'],
-    spending_components: ['social_security', 'snap', 'ssi', 'unemployment_compensation'],
   },
   years: ['2025', '2026', '2027'],
   metrics: {
     total_revenue: {
       label: 'Total federal revenue',
-      description: 'Income tax + payroll taxes',
-      old: { '2025': 4379964000000, '2026': 4808675000000, '2027': 5168243000000 },
-      new: { '2025': 4404338000000, '2026': 4576864000000, '2027': 4843689000000 },
-      pct_change: { '2025': 0.56, '2026': -4.82, '2027': -6.28 },
-      diff: { '2025': 24374000000, '2026': -231811000000, '2027': -324554000000 },
+      description: 'All revenue, including corporate and other taxes',
+      old: { '2025': 5162893000000, '2026': 5580340000000, '2027': 5934837000000 },
+      new: { '2025': 5234616000000, '2026': 5595916000000, '2027': 5885198000000 },
+      pct_change: { '2025': 1.39, '2026': 0.28, '2027': -0.84 },
+      diff: { '2025': 71723000000, '2026': 15576000000, '2027': -49639000000 },
     },
     total_spending: {
-      label: 'Total mandatory spending',
-      description: 'Social Security + SNAP + SSI + unemployment',
-      old: { '2025': 1771547000000, '2026': 1870403000000, '2027': 1973819000000 },
-      new: { '2025': 1784274000000, '2026': 1875125000000, '2027': 1980052000000 },
-      pct_change: { '2025': 0.72, '2026': 0.25, '2027': 0.32 },
-      diff: { '2025': 12727000000, '2026': 4722000000, '2027': 6233000000 },
+      label: 'Total federal spending',
+      description: 'All outlays: mandatory, discretionary and net interest',
+      old: { '2025': 7028144000000, '2026': 7293598000000, '2027': 7621779000000 },
+      new: { '2025': 7009986000000, '2026': 7448619000000, '2027': 7772401000000 },
+      pct_change: { '2025': -0.26, '2026': 2.13, '2027': 1.98 },
+      diff: { '2025': -18158000000, '2026': 155021000000, '2027': 150622000000 },
     },
     fiscal_balance: {
-      label: 'Fiscal balance',
-      description: 'Revenue minus mandatory spending',
-      old: { '2025': 2608417000000, '2026': 2938272000000, '2027': 3194424000000 },
-      new: { '2025': 2620064000000, '2026': 2701739000000, '2027': 2863637000000 },
-      pct_change: { '2025': 0.45, '2026': -8.05, '2027': -10.36 },
-      diff: { '2025': 11647000000, '2026': -236533000000, '2027': -330787000000 },
+      label: 'Federal budget balance',
+      description: 'Revenue minus spending; a negative balance is a deficit',
+      old: { '2025': -1865251000000, '2026': -1713258000000, '2027': -1686942000000 },
+      new: { '2025': -1775370000000, '2026': -1852703000000, '2027': -1887203000000 },
+      pct_change: { '2025': 4.82, '2026': -8.14, '2027': -11.87 },
+      diff: { '2025': 89881000000, '2026': -139445000000, '2027': -200261000000 },
     },
   },
 };
@@ -90,8 +88,8 @@ describe('AggregatePanel', () => {
 
     // Check metric labels are present
     expect(screen.getByText('Total federal revenue')).toBeInTheDocument();
-    expect(screen.getByText('Total mandatory spending')).toBeInTheDocument();
-    expect(screen.getByText('Fiscal balance')).toBeInTheDocument();
+    expect(screen.getByText('Total federal spending')).toBeInTheDocument();
+    expect(screen.getByText('Federal budget balance')).toBeInTheDocument();
   });
 
   it('renders the section title', async () => {
@@ -117,7 +115,7 @@ describe('AggregatePanel', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Sep 2025.*February 2026/),
+        screen.getByText(/January 2025.*February 2026/),
       ).toBeInTheDocument();
     });
   });
@@ -132,7 +130,7 @@ describe('AggregatePanel', () => {
 
     await waitFor(() => {
       // The latest overlapping year in the mock data is 2027
-      const yearTexts = screen.getAllByText('in 2027');
+      const yearTexts = screen.getAllByText('in fiscal year 2027');
       expect(yearTexts.length).toBe(3);
     });
   });

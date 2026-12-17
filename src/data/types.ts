@@ -35,8 +35,6 @@ export interface AggregateImpacts {
     new_baseline: string;
     source_url: string;
     generated_at: string;
-    revenue_components: string[];
-    spending_components: string[];
   };
   years: string[];
   metrics: {
