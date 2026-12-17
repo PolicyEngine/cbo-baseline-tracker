@@ -38,17 +38,29 @@ METRICS = {
     ),
 }
 
-# The first year of the January 2025 projections.
+# The first year of the January 2025 projections, and the last of each baseline.
 FIRST_YEAR = 2025
+OLD_LAST_YEAR = 2035
+NEW_LAST_YEAR = 2036
 
 
-def read_dollars(dataset: str, variable: str) -> dict[str, int]:
-    """Return {year_str: dollars}; CBO's files are in billions."""
-    return {
+def read_dollars(dataset: str, variable: str, last_year: int) -> dict[str, int]:
+    """Return {year_str: dollars}; CBO's files are in billions.
+
+    Stop if any year of the baseline is missing, before anything is written.
+    """
+    dollars = {
         year: round(value * 1e9)
         for year, value in read_series(dataset, variable).items()
         if int(year) >= FIRST_YEAR
     }
+    expected = [str(year) for year in range(FIRST_YEAR, last_year + 1)]
+    if list(dollars) != expected:
+        raise SystemExit(
+            f"{dataset} has {variable} for {', '.join(dollars) or 'no year'}; "
+            f"expected every year from {FIRST_YEAR} to {last_year}"
+        )
+    return dollars
 
 
 def main():
@@ -56,8 +68,8 @@ def main():
 
     metrics = {}
     for key, (variable, label, description) in METRICS.items():
-        old = read_dollars(OLD_DATASET, variable)
-        new = read_dollars(NEW_DATASET, variable)
+        old = read_dollars(OLD_DATASET, variable, OLD_LAST_YEAR)
+        new = read_dollars(NEW_DATASET, variable, NEW_LAST_YEAR)
         shared = [year for year in old if year in new]
         metrics[key] = {
             "label": label,

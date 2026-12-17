@@ -153,6 +153,11 @@ describe('AggregatePanel', () => {
     expect(within(spending).getByText('+2.0%')).toBeInTheDocument();
     expect(within(spending).getByText('(+$150.62 B)')).toBeInTheDocument();
     expect(spending.querySelector('.tabler-icon-trending-up')).toBeInTheDocument();
+
+    // A deeper deficit is red and higher spending is green, by direction alone.
+    const badgeStyle = (card: HTMLElement) => card.querySelector('.mantine-Badge-root')?.getAttribute('style');
+    expect(badgeStyle(balance)).toContain('--mantine-color-red-');
+    expect(badgeStyle(spending)).toContain('--mantine-color-green-');
   });
 
   it('renders null when data is null after loading', async () => {
